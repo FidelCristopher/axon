@@ -393,7 +393,7 @@ function notifyPtyTarget({ target, message }) {
     part2: ["cerita", "part2", "dev2"],
     designer: ["asset", "designer", "design"],
     assets: ["asset", "designer"],
-    qa: ["qa", "main-", "chineselearning"],
+    qa: ["qa", "chineselearning", "nihao", "01a16e26"],
     main: ["main-", "hub-"],
   };
 
