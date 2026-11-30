@@ -42,6 +42,10 @@ const NativePiPtyPane: React.FC<NativePiPtyPaneProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isActiveRef = useRef(isActiveVisible);
   isActiveRef.current = isActiveVisible;
+  const isWorkingRef = useRef(entity.status === 'WORKING');
+  isWorkingRef.current = entity.status === 'WORKING';
+  const onMinimizeRef = useRef(onMinimize);
+  onMinimizeRef.current = onMinimize;
 
   const [connStatus, setConnStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
   const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -291,8 +295,17 @@ const NativePiPtyPane: React.FC<NativePiPtyPaneProps> = ({
       return false;
     };
 
-    // Handle Ctrl+A (select ONLY prompt input box), Ctrl+C (copy selection or SIGINT), Ctrl+V (bracketed paste + image paste)
+    // Handle Esc (minimize modal when IDLE, abort Pi when WORKING; Shift+Esc always minimizes),
+    // Ctrl+A (select ONLY prompt input box), Ctrl+C (copy selection or SIGINT), Ctrl+V (bracketed paste + image paste)
     term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === 'keydown' && ev.key === 'Escape') {
+        if (ev.shiftKey || !isWorkingRef.current) {
+          ev.preventDefault();
+          onMinimizeRef.current();
+          return false;
+        }
+        return true; // Pass Esc to Pi to abort active execution
+      }
       if (ev.type === 'keydown' && ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'a') {
         ev.preventDefault();
         const selected = selectPromptBoxOnly();
@@ -426,6 +439,11 @@ const NativePiPtyPane: React.FC<NativePiPtyPaneProps> = ({
           ? 'opacity-100 pointer-events-auto z-50'
           : 'opacity-0 pointer-events-none -z-10'
       }`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onMinimize();
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDraggingOver) setIsDraggingOver(true);
