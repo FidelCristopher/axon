@@ -243,12 +243,60 @@ const NativePiPtyPane: React.FC<NativePiPtyPaneProps> = ({
 
     let allSelectedViaCtrlA = false;
 
-    // Handle Ctrl+A (select all), Ctrl+C (copy selection or SIGINT), Ctrl+V (bracketed paste + image paste)
+    // Select ONLY the text inside Pi's cyan-bordered prompt input box (between the bottom two ─ rules)
+    const selectPromptBoxOnly = (): boolean => {
+      try {
+        const buf = term.buffer.active;
+        const baseY = buf.baseY;
+        const bottomRow = baseY + term.rows - 1;
+        const borderRows: number[] = [];
+
+        for (let row = bottomRow; row >= Math.max(0, baseY - 20); row--) {
+          const line = buf.getLine(row);
+          if (!line) continue;
+          const str = line.translateToString(true);
+          if (/[─━═]{15,}/.test(str)) {
+            borderRows.push(row);
+            if (borderRows.length === 2) break;
+          }
+        }
+
+        if (borderRows.length === 2) {
+          const bottomBorder = borderRows[0];
+          const topBorder = borderRows[1];
+          const startRow = topBorder + 1;
+          const endRow = bottomBorder - 1;
+          if (startRow <= endRow) {
+            // Find last non-empty column in the prompt box
+            let lastNonEmptyRow = endRow;
+            let lastCol = 0;
+            for (let r = endRow; r >= startRow; r--) {
+              const txt = (buf.getLine(r)?.translateToString(true) || '').replace(/\s+$/, '');
+              if (txt.length > 0) {
+                lastNonEmptyRow = r;
+                lastCol = txt.length;
+                break;
+              }
+            }
+            if (lastCol > 0) {
+              const totalLen = (lastNonEmptyRow - startRow) * term.cols + lastCol;
+              term.select(0, startRow, totalLen);
+              return true;
+            }
+          }
+        }
+      } catch {
+        // ignore buffer read errors
+      }
+      return false;
+    };
+
+    // Handle Ctrl+A (select ONLY prompt input box), Ctrl+C (copy selection or SIGINT), Ctrl+V (bracketed paste + image paste)
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type === 'keydown' && ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'a') {
         ev.preventDefault();
-        term.selectAll();
-        allSelectedViaCtrlA = true;
+        const selected = selectPromptBoxOnly();
+        allSelectedViaCtrlA = selected;
         return false;
       }
       if (ev.type === 'keydown' && allSelectedViaCtrlA && (ev.key === 'Backspace' || ev.key === 'Delete')) {
