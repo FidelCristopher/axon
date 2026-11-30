@@ -241,18 +241,42 @@ const NativePiPtyPane: React.FC<NativePiPtyPaneProps> = ({
       }
     });
 
-    // Handle Ctrl+C copy when text is selected, and Ctrl+V for text + image paste
+    let allSelectedViaCtrlA = false;
+
+    // Handle Ctrl+A (select all), Ctrl+C (copy selection or SIGINT), Ctrl+V (bracketed paste + image paste)
     term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === 'keydown' && ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'a') {
+        ev.preventDefault();
+        term.selectAll();
+        allSelectedViaCtrlA = true;
+        return false;
+      }
+      if (ev.type === 'keydown' && allSelectedViaCtrlA && (ev.key === 'Backspace' || ev.key === 'Delete')) {
+        ev.preventDefault();
+        allSelectedViaCtrlA = false;
+        term.clearSelection();
+        // Clear current Pi prompt input line cleanly (Ctrl+E to end + Ctrl+U to kill line)
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'input', data: '\x05\x15' }));
+        }
+        return false;
+      }
       if (ev.type === 'keydown' && ev.ctrlKey && ev.key.toLowerCase() === 'c') {
         if (term.hasSelection()) {
           navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
           term.clearSelection();
+          allSelectedViaCtrlA = false;
           return false;
         }
         return true; // pass Ctrl+C (\x03) to Pi
       }
       if (ev.type === 'keydown' && ev.ctrlKey && ev.key.toLowerCase() === 'v') {
+        allSelectedViaCtrlA = false;
         return false; // handled by capture-phase paste listener below
+      }
+      if (ev.type === 'keydown' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        allSelectedViaCtrlA = false;
       }
       return true;
     });
@@ -290,7 +314,10 @@ const NativePiPtyPane: React.FC<NativePiPtyPaneProps> = ({
         e.stopImmediatePropagation();
         const ws = wsRef.current;
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', data: text }));
+          // Wrap in Bracketed Paste (\x1b[200~ ... \x1b[201~) so multi-line text NEVER auto-submits on newlines!
+          const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+          const bracketed = `\x1b[200~${normalized}\x1b[201~`;
+          ws.send(JSON.stringify({ type: 'input', data: bracketed }));
         }
       }
     };
