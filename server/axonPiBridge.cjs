@@ -960,6 +960,19 @@ const server = http.createServer(async (req, res) => {
         try {
           const stat = fs.statSync(item.fullPath);
           const meta = extractSessionMeta(item.fullPath, item.fileName, stat);
+
+          // Skip secondary Git worktree sessions from left sidebar — they appear as branches inside their main repo session!
+          const dirLower = (item.dirName || "").toLowerCase();
+          if (dirLower.includes("halohanzi-part") || dirLower.includes("halohanzi-assets")) {
+            continue;
+          }
+          if (meta.cwd && meta.cwd !== "/home/fidel" && meta.cwd !== "/mnt/c/Users/Pongo") {
+            const gitMarker = path.join(meta.cwd, ".git");
+            if (fs.existsSync(gitMarker) && fs.statSync(gitMarker).isFile()) {
+              continue;
+            }
+          }
+
           list.push({
             id: item.fileName.replace(/\.jsonl$/, ""),
             fileName: item.fileName,
