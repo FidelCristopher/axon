@@ -653,7 +653,7 @@ function readJsonBody(req) {
   });
 }
 
-const SESSION_INDEX_CACHE_FILE = "/tmp/axon-session-index.json";
+const SESSION_INDEX_CACHE_FILE = "/mnt/c/Users/Pongo/Axon-Studio/pi-data/axon-session-index.json";
 const sessionMetaCache = new Map(); // fileName -> { mtimeMs, size, name, category, cwd, updatedAt, skills }
 
 try {
@@ -778,12 +778,11 @@ function extractSessionMeta(fullPath, fileName, stat) {
     };
 
     // 2. Find the LATEST `"type":"session_info"` entry:
-    //    Check tail (64KB) -> head (64KB) -> if still missing & not cached, use ultra-fast native C `grep -a` (scans 50MB in ~15ms with 0 JS heap!)
-    const infoObj =
-      findLatestJsonObj(tailStr, '"type":"session_info"') ||
-      findLatestJsonObj(headStr, '"type":"session_info"');
-    if (infoObj && infoObj.name) {
-      name = String(infoObj.name).trim();
+    //    Check tail (64KB) first. If not in tail and file > 128KB, preserve cached name if present
+    //    or use ultra-fast native C `grep -a` so an old name on line 2 (head) NEVER overrides a newer rename in the middle!
+    const tailInfoObj = findLatestJsonObj(tailStr, '"type":"session_info"');
+    if (tailInfoObj && tailInfoObj.name) {
+      name = String(tailInfoObj.name).trim();
     } else if (cached && cached.name && !cached.name.startsWith("2026-")) {
       name = cached.name;
     } else if (stat.size > 131072) {
@@ -801,6 +800,12 @@ function extractSessionMeta(fullPath, fileName, stat) {
         }
       } catch {
         // grep returns exit code 1 when no session_info exists in file
+      }
+    }
+    if (!name) {
+      const headInfoObj = findLatestJsonObj(headStr, '"type":"session_info"');
+      if (headInfoObj && headInfoObj.name) {
+        name = String(headInfoObj.name).trim();
       }
     }
 
@@ -1082,7 +1087,19 @@ const server = http.createServer(async (req, res) => {
         name: String(name).trim(),
       });
       fs.appendFileSync(targetPath, `\n${infoLine}\n`, "utf-8");
-      console.log(`[Pi Bridge] Renamed Pi session ${path.basename(targetPath)} -> "${name.trim()}"`);
+      const baseName = path.basename(targetPath);
+      const existingCached = sessionMetaCache.get(baseName);
+      if (existingCached) {
+        const st = fs.statSync(targetPath);
+        sessionMetaCache.set(baseName, {
+          ...existingCached,
+          name: String(name).trim(),
+          mtimeMs: st.mtimeMs,
+          size: st.size,
+        });
+        scheduleSaveSessionCache();
+      }
+      console.log(`[Pi Bridge] Renamed Pi session ${baseName} -> "${name.trim()}"`);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, fileName: path.basename(targetPath), name: String(name).trim() }));
     } catch (err) {
